@@ -1,0 +1,34 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/api/products"
+  to = "/.netlify/functions/products"
+  status = 200
+
+[[redirects]]
+  from = "/api/verify-ign"
+  to = "/.netlify/functions/verify-ign"
+  status = 200
+
+[[redirects]]
+  from = "/api/order/status"
+  to = "/.netlify/functions/order-status"
+  status = 200
+
+[[redirects]]
+  from = "/api/order"
+  to = "/.netlify/functions/place-order"
+  status = 200
+
+[[redirects]]
+  from = "/api/balance"
+  to = "/.netlify/functions/balance"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
