@@ -1,0 +1,16 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { font-family: 'DM Sans', sans-serif; color: #f4f1ff; background: #10101a; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: #10101a; }
+h1,h2,h3,.display { font-family: 'Space Grotesk', sans-serif; }
+button,input { font: inherit; }
+::selection { background: #8b5cf6; color: white; }
+.glass { background: rgba(25,25,39,.82); border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(18px); }
+.game-card { transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
+.game-card:hover { transform: translateY(-4px); border-color: rgba(167,139,250,.55); box-shadow: 0 16px 45px rgba(0,0,0,.28); }
+.hero-grid { background-image: radial-gradient(rgba(167,139,250,.13) 1px, transparent 1px); background-size: 23px 23px; }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
