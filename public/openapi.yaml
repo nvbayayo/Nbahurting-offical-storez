@@ -4,7 +4,7 @@ info:
   version: 1.1.0
   description: Public store API. Supplier credentials are held server-side and never returned.
 servers:
-  - url: https://YOUR-NETLIFY-SITE.netlify.app/api
+  - url: https://nbahurting-offical-storez.netlify.app/api
 paths:
   /products:
     get:
