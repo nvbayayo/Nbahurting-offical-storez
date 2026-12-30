@@ -16,6 +16,8 @@ import {
   ArrowLeft,
   PackageCheck,
   Info,
+  CheckCircle2,
+  LoaderCircle,
 } from "lucide-react";
 import { games, type Game } from "./data";
 
@@ -74,6 +76,17 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [checkout, setCheckout] = useState(false);
 
+  // Player verification state
+  const [verifiedIgn, setVerifiedIgn] = useState("");
+  const [verifiedIdentity, setVerifiedIdentity] = useState("");
+  const [verifying, setVerifying] = useState(false);
+
+  const identityKey =
+    `${selected?.id || ""}:${playerId.trim()}:${serverId.trim()}`;
+
+  const isVerified =
+    Boolean(verifiedIgn) && verifiedIdentity === identityKey;
+
   const filtered = useMemo(
     () =>
       games.filter((game) =>
@@ -98,11 +111,71 @@ export default function App() {
     }
   }
 
+  function clearVerification() {
+    setVerifiedIgn("");
+    setVerifiedIdentity("");
+  }
+
   function goHome() {
     setPage("home");
     setSelected(null);
     setCheckout(false);
     setMobileMenu(false);
+    clearVerification();
+  }
+
+  // Verify player through the Netlify function
+  async function verifyPlayer() {
+    if (!selected || !playerId.trim()) {
+      setNotice("Enter your Player ID first.");
+      return;
+    }
+
+    setVerifying(true);
+    clearVerification();
+    setNotice("");
+
+    const requestedIdentity =
+      `${selected.id}:${playerId.trim()}:${serverId.trim()}`;
+
+    try {
+      const response = await fetch("/api/verify-ign", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          game: selected.id,
+          userId: playerId.trim(),
+          serverId: serverId.trim(),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (
+        response.ok &&
+        result.success === true &&
+        result.verified === true &&
+        typeof result.ign === "string" &&
+        result.ign.trim()
+      ) {
+        setVerifiedIgn(result.ign.trim());
+        setVerifiedIdentity(requestedIdentity);
+        setNotice("Player successfully verified.");
+      } else {
+        setNotice(
+          result.message ||
+            "Player verification failed. Please check your ID."
+        );
+      }
+    } catch {
+      setNotice(
+        "Verification service is unavailable. Please try again later."
+      );
+    } finally {
+      setVerifying(false);
+    }
   }
 
   function startOrder() {
@@ -116,6 +189,11 @@ export default function App() {
       return;
     }
 
+    if (!isVerified) {
+      setNotice("Please verify your Player ID before checkout.");
+      return;
+    }
+
     setNotice("");
     setCheckout(true);
   }
@@ -123,6 +201,12 @@ export default function App() {
   function submitOrder() {
     if (!selected || !chosenPackage || !utr.trim()) {
       setNotice("Enter your UTR / transaction reference.");
+      return;
+    }
+
+    if (!isVerified) {
+      setNotice("Player verification is required.");
+      setCheckout(false);
       return;
     }
 
@@ -142,7 +226,7 @@ export default function App() {
     saveOrders([order, ...orders]);
 
     setNotice(
-      `Order ${order.id} submitted for manual review. Save your order ID.`
+      `Order ${order.id} submitted. Save your order ID.`
     );
 
     setCheckout(false);
@@ -152,6 +236,7 @@ export default function App() {
     setServerId("");
     setCustomer("");
     setUtr("");
+    clearVerification();
     setPage("orders");
   }
 
@@ -342,11 +427,12 @@ export default function App() {
               <div className="absolute right-12 top-12 hidden h-24 w-24 rotate-12 rounded-3xl border border-violet-200/20 bg-white/5 lg:block" />
             </section>
 
+            {/* Feature cards - manual payment review card removed */}
             <section className="grid grid-cols-1 gap-3 py-7 sm:grid-cols-3">
               <Feature
                 icon={<ShieldCheck />}
-                title="Manual payment review"
-                text="Payment references are checked before order approval."
+                title="Player ID verification"
+                text="Verify your in-game account before checkout."
               />
 
               <Feature
@@ -402,6 +488,7 @@ export default function App() {
                       setSelected(game);
                       setPackageId("");
                       setCheckout(false);
+                      clearVerification();
                       setNotice("");
                     }}
                     className={`game-card overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${game.color} p-5 text-left`}
@@ -472,6 +559,7 @@ export default function App() {
               onClick={() => {
                 setSelected(null);
                 setCheckout(false);
+                clearVerification();
               }}
               className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
             >
@@ -547,14 +635,20 @@ export default function App() {
                       <Field
                         label="Player ID"
                         value={playerId}
-                        onChange={setPlayerId}
+                        onChange={(value) => {
+                          setPlayerId(value);
+                          clearVerification();
+                        }}
                         placeholder="Enter your in-game ID"
                       />
 
                       <Field
                         label="Server ID (if applicable)"
                         value={serverId}
-                        onChange={setServerId}
+                        onChange={(value) => {
+                          setServerId(value);
+                          clearVerification();
+                        }}
                         placeholder="Enter server ID"
                       />
 
@@ -568,8 +662,70 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* Player verification */}
+                    <div className="mt-5 rounded-xl border border-white/10 bg-black/15 p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="font-semibold">
+                            3. Verify your game account
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Check your Player ID before continuing.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void verifyPlayer()}
+                          disabled={
+                            verifying ||
+                            !playerId.trim() ||
+                            !serverId.trim() && selected.id === "mlbb"
+                          }
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3 text-sm font-bold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {verifying ? (
+                            <>
+                              <LoaderCircle className="animate-spin" size={17} />
+                              Verifying...
+                            </>
+                          ) : (
+                            <>
+                              <ShieldCheck size={17} />
+                              Verify Player ID
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {isVerified && (
+                        <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3">
+                          <CheckCircle2
+                            className="shrink-0 text-emerald-300"
+                            size={22}
+                          />
+                          <div>
+                            <p className="text-xs font-semibold text-emerald-300">
+                              Player verified successfully
+                            </p>
+                            <p className="mt-1 text-base font-bold text-white">
+                              IGN: {verifiedIgn}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {!isVerified && (
+                        <p className="mt-3 text-xs text-slate-500">
+                          {verifiedIgn
+                            ? "Your player details changed. Verify again."
+                            : "Your verified in-game name will appear here."}
+                        </p>
+                      )}
+                    </div>
+
                     <button
-                      disabled={!chosenPackage}
+                      disabled={!chosenPackage || !isVerified || !customer.trim()}
                       onClick={startOrder}
                       className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3.5 font-bold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
@@ -580,7 +736,7 @@ export default function App() {
                 ) : (
                   <>
                     <h2 className="mt-6 text-lg font-bold">
-                      3. Payment details
+                      4. Payment details
                     </h2>
 
                     <div className="mt-4 rounded-xl border border-violet-300/20 bg-violet-500/10 p-4">
@@ -597,6 +753,10 @@ export default function App() {
                       <p className="mt-2 text-xs text-slate-400">
                         Player ID: {playerId}
                         {serverId && ` • Server: ${serverId}`}
+                      </p>
+
+                      <p className="mt-2 text-xs font-semibold text-emerald-300">
+                        Verified IGN: {verifiedIgn}
                       </p>
                     </div>
 
@@ -655,8 +815,7 @@ export default function App() {
                         <p className="mt-2 text-xs leading-5 text-slate-400">
                           After completing payment, enter the UTR /
                           transaction reference below. Your order will
-                          remain pending until the store verifies the
-                          payment.
+                          remain pending until the payment is verified.
                         </p>
 
                         <label className="mt-5 block text-xs font-semibold text-slate-300">
@@ -672,9 +831,10 @@ export default function App() {
 
                         <button
                           onClick={submitOrder}
-                          className="mt-4 w-full rounded-xl bg-violet-500 px-4 py-3 text-sm font-bold hover:bg-violet-400"
+                          disabled={!isVerified || !utr.trim()}
+                          className="mt-4 w-full rounded-xl bg-violet-500 px-4 py-3 text-sm font-bold hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          Submit order for review
+                          Submit order
                         </button>
                       </div>
                     </div>
@@ -705,6 +865,11 @@ export default function App() {
                     label="Player ID"
                     value={playerId || "—"}
                   />
+
+                  <SummaryRow
+                    label="IGN"
+                    value={isVerified ? verifiedIgn : "Not verified"}
+                  />
                 </div>
 
                 <div className="flex justify-between pt-4 font-bold">
@@ -716,8 +881,8 @@ export default function App() {
                 </div>
 
                 <p className="mt-4 text-xs leading-5 text-slate-500">
-                  Prices shown are demo catalogue values. Confirm final
-                  availability and price with the store before payment.
+                  Prices shown are catalogue values. Check your selected
+                  package and player details before payment.
                 </p>
               </aside>
             </div>
@@ -785,7 +950,9 @@ export default function App() {
                         </p>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          Player ID: {order.playerId} · {order.createdAt}
+                          Player ID: {order.playerId}
+                          {order.serverId && ` · Server: ${order.serverId}`}
+                          {" · "}{order.createdAt}
                         </p>
                       </div>
 
