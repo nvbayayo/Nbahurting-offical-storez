@@ -1,91 +1,238 @@
+
 openapi: 3.0.3
+
 info:
   title: NBAHURTING OFFICIAL API
-  version: 1.1.0
-  description: Public store API. Supplier credentials are held server-side and never returned.
+  version: 1.2.0
+  description: |
+    Official gaming recharge API for NBAHURTING OFFICIAL.
+    Supplier credentials are stored securely on the server
+    and are never exposed through public endpoints.
+
 servers:
-  - url: https://nbahurting-offical-storez.netlify.app/api
+  - url: https://YOUR-NETLIFY-SITE.netlify.app/api
+    description: Production API
+
+tags:
+  - name: Products
+  - name: Player Verification
+  - name: Orders
+  - name: Balance
+
 paths:
+
   /products:
     get:
-      summary: List available game products
+      tags: [Products]
+      summary: Get available game products
       parameters:
-        - in: query
-          name: game
-          schema: { type: string }
-        - in: query
-          name: search
-          schema: { type: string }
+        - name: game
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Supplier game slug
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional product search keyword
       responses:
-        '200': { description: Product catalogue returned }
-        '503': { description: Private supplier connection is not configured }
+        '200':
+          description: Product catalogue returned
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                success: true
+                products: []
+        '400':
+          description: Invalid game or search parameters
+        '502':
+          description: Supplier service unavailable
+        '503':
+          description: Supplier connection not configured
+
   /verify-ign:
     post:
-      summary: Verify a player name for a product or game
+      tags: [Player Verification]
+      summary: Verify a player's in-game name
+      description: |
+        Checks player details through the supplier.
+        Provide either product_id or game_slug.
+        Some games, such as Mobile Legends, may require zone_id.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [customer_id]
+              required:
+                - customer_id
               properties:
-                product_id: { type: integer }
-                game_slug: { type: string }
-                customer_id: { type: string }
-                zone_id: { type: string }
-                customer_name: { type: string }
-                customer_dob: { type: string, format: date }
-                customer_document: { type: string }
+                product_id:
+                  type: integer
+                  minimum: 1
+                game_slug:
+                  type: string
+                customer_id:
+                  type: string
+                  maxLength: 100
+                zone_id:
+                  type: string
+                  maxLength: 50
+                customer_name:
+                  type: string
+                customer_dob:
+                  type: string
+                  format: date
+                customer_document:
+                  type: string
+              oneOf:
+                - required: [product_id]
+                - required: [game_slug]
+            example:
+              game_slug: freefirediamantes
+              customer_id: "123456789"
       responses:
-        '200': { description: Player verification response }
-        '400': { description: Invalid request }
+        '200':
+          description: Supplier verification response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+              example:
+                success: true
+                verified: true
+                ign: PlayerName
+        '400':
+          description: Invalid player details or request
+        '502':
+          description: Supplier verification failed
+        '503':
+          description: Supplier connection not configured
+
   /order:
     post:
-      summary: Submit an approved and paid order for fulfilment
-      description: Admin-only endpoint. The store must verify the customer's UPI payment before calling this route.
-      security: [{ AdminToken: [] }]
+      tags: [Orders]
+      summary: Submit an approved and paid order
+      description: |
+        Admin-only operation.
+        The store must verify the customer's UPI payment
+        before submitting the order to the supplier.
+        Never trust a customer-submitted payment approval.
+      security:
+        - AdminToken: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [product_id, customer_id]
+              required:
+                - product_id
+                - customer_id
               properties:
-                product_id: { type: integer }
-                customer_id: { type: string }
-                zone_id: { type: string }
-                customer_name: { type: string }
-                customer_dob: { type: string, format: date }
-                customer_document: { type: string }
+                product_id:
+                  type: integer
+                  minimum: 1
+                customer_id:
+                  type: string
+                zone_id:
+                  type: string
+                customer_name:
+                  type: string
+                customer_dob:
+                  type: string
+                  format: date
+                customer_document:
+                  type: string
+            example:
+              product_id: 123
+              customer_id: "123456789"
+              zone_id: "1234"
       responses:
-        '200': { description: Supplier order response }
-        '401': { description: Payment approval or admin authorization required }
+        '200':
+          description: Supplier order response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid order details
+        '401':
+          description: Admin authorization required
+        '502':
+          description: Supplier order failed
+        '503':
+          description: Supplier connection not configured
+
   /order/status:
     post:
-      summary: Check supplier order status
+      tags: [Orders]
+      summary: Check order fulfilment status
+      description: |
+        Checks the supplier's order status.
+        The store must authenticate the customer and confirm
+        ownership of the order before returning private order data.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [order_id]
+              required:
+                - order_id
               properties:
-                order_id: { type: string }
+                order_id:
+                  type: string
+            example:
+              order_id: "ORDER123"
       responses:
-        '200': { description: Order status }
+        '200':
+          description: Order status returned
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid order ID
+        '404':
+          description: Order not found
+        '502':
+          description: Supplier status unavailable
+
   /balance:
     get:
-      summary: Read private fulfilment balance
-      security: [{ AdminToken: [] }]
+      tags: [Balance]
+      summary: Check private supplier balance
+      description: Admin-only supplier balance endpoint.
+      security:
+        - AdminToken: []
       responses:
-        '200': { description: Balance returned }
-        '401': { description: Unauthorized }
+        '200':
+          description: Supplier balance returned
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          description: Unauthorized
+        '502':
+          description: Supplier balance unavailable
+        '503':
+          description: Supplier connection not configured
+
 components:
   securitySchemes:
     AdminToken:
       type: apiKey
       in: header
       name: X-Admin-Token
+      description: Private admin API token. Never share publicly.
