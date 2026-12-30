@@ -1,0 +1,91 @@
+openapi: 3.0.3
+info:
+  title: NBAHURTING OFFICIAL API
+  version: 1.1.0
+  description: Public store API. Supplier credentials are held server-side and never returned.
+servers:
+  - url: https://YOUR-NETLIFY-SITE.netlify.app/api
+paths:
+  /products:
+    get:
+      summary: List available game products
+      parameters:
+        - in: query
+          name: game
+          schema: { type: string }
+        - in: query
+          name: search
+          schema: { type: string }
+      responses:
+        '200': { description: Product catalogue returned }
+        '503': { description: Private supplier connection is not configured }
+  /verify-ign:
+    post:
+      summary: Verify a player name for a product or game
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_id]
+              properties:
+                product_id: { type: integer }
+                game_slug: { type: string }
+                customer_id: { type: string }
+                zone_id: { type: string }
+                customer_name: { type: string }
+                customer_dob: { type: string, format: date }
+                customer_document: { type: string }
+      responses:
+        '200': { description: Player verification response }
+        '400': { description: Invalid request }
+  /order:
+    post:
+      summary: Submit an approved and paid order for fulfilment
+      description: Admin-only endpoint. The store must verify the customer's UPI payment before calling this route.
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, customer_id]
+              properties:
+                product_id: { type: integer }
+                customer_id: { type: string }
+                zone_id: { type: string }
+                customer_name: { type: string }
+                customer_dob: { type: string, format: date }
+                customer_document: { type: string }
+      responses:
+        '200': { description: Supplier order response }
+        '401': { description: Payment approval or admin authorization required }
+  /order/status:
+    post:
+      summary: Check supplier order status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id]
+              properties:
+                order_id: { type: string }
+      responses:
+        '200': { description: Order status }
+  /balance:
+    get:
+      summary: Read private fulfilment balance
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: Balance returned }
+        '401': { description: Unauthorized }
+components:
+  securitySchemes:
+    AdminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
