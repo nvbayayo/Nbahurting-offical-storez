@@ -55,66 +55,6 @@ paths:
         '503':
           description: Supplier connection not configured
 
-  /verify-ign:
-    post:
-      tags: [Player Verification]
-      summary: Verify a player's in-game name
-      description: |
-        Checks player details through the supplier.
-        Provide either product_id or game_slug.
-        Some games, such as Mobile Legends, may require zone_id.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - customer_id
-              properties:
-                product_id:
-                  type: integer
-                  minimum: 1
-                game_slug:
-                  type: string
-                customer_id:
-                  type: string
-                  maxLength: 100
-                zone_id:
-                  type: string
-                  maxLength: 50
-                customer_name:
-                  type: string
-                customer_dob:
-                  type: string
-                  format: date
-                customer_document:
-                  type: string
-              oneOf:
-                - required: [product_id]
-                - required: [game_slug]
-            example:
-              game_slug: freefirediamantes
-              customer_id: "123456789"
-      responses:
-        '200':
-          description: Supplier verification response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-              example:
-                success: true
-                verified: true
-                ign: PlayerName
-        '400':
-          description: Invalid player details or request
-        '502':
-          description: Supplier verification failed
-        '503':
-          description: Supplier connection not configured
-
   /order:
     post:
       tags: [Orders]
