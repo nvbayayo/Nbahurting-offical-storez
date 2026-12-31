@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Search,
   ShoppingBag,
@@ -11,14 +12,25 @@ import {
   ChevronRight,
   Gamepad2,
   Copy,
-  Check,
   LayoutDashboard,
   ArrowLeft,
   PackageCheck,
   Info,
-  RefreshCw
+  Instagram,
+  Users,
+  RefreshCw,
+  LockKeyhole,
+  CheckCircle2,
+  Clock,
+  XCircle,
 } from "lucide-react";
 import { games, type Game } from "./data";
+
+type OrderStatus =
+  | "Payment review"
+  | "Approved"
+  | "Rejected"
+  | "Delivered";
 
 type Order = {
   id: string;
@@ -29,135 +41,57 @@ type Order = {
   serverId: string;
   customer: string;
   utr: string;
-  status: "Payment review" | "Approved" | "Delivered";
+  status: OrderStatus;
   createdAt: string;
+  updatedAt?: string | null;
 };
 
-type VerificationResponse = {
+type ApiResponse = {
   success?: boolean;
-  verified?: boolean;
-  ign?: string;
-  customer_name?: string;
-  data?: {
-    ign?: string;
-    customer_name?: string;
-    verified?: boolean;
-  };
   message?: string;
+  order?: {
+    id: string;
+    status: OrderStatus;
+  };
+  orders?: Order[];
 };
 
-const ORDER_KEY = "nbahurting_demo_orders";
+const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
-const readOrders = (): Order[] => {
-  try {
-    return JSON.parse(
-      localStorage.getItem(ORDER_KEY) || "[]"
-    ) as Order[];
-  } catch {
-    return [];
-  }
-};
+const support = import.meta.env.VITE_SUPPORT_WHATSAPP as string | undefined;
+const upi = import.meta.env.VITE_UPI_ID as string | undefined;
+const qrUrl = import.meta.env.VITE_PAYMENT_QR_URL as string | undefined;
+const groupUrl = import.meta.env.VITE_WHATSAPP_GROUP_URL as string | undefined;
+const instagramUrl = import.meta.env.VITE_INSTAGRAM_URL as string | undefined;
 
-const money = (n: number) =>
-  `₹${n.toLocaleString("en-IN")}`;
+async function apiRequest(
+  url: string,
+  body: Record<string, unknown>,
+  token?: string
+): Promise<ApiResponse> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { "X-Admin-Token": token } : {}),
+    },
+    body: JSON.stringify(body),
+  });
 
-const support = import.meta.env.VITE_SUPPORT_WHATSAPP as
-  | string
-  | undefined;
+  const data = (await response.json().catch(() => ({}))) as ApiResponse;
 
-const upi = import.meta.env.VITE_UPI_ID as
-  | string
-  | undefined;
-
-const payee = import.meta.env.VITE_UPI_PAYEE as
-  | string
-  | undefined;
-
-const qrUrl = import.meta.env.VITE_PAYMENT_QR_URL as
-  | string
-  | undefined;
-
-function Feature({
-  icon,
-  title,
-  text
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-panel p-5">
-      <div className="mb-3 text-violet-300">{icon}</div>
-      <h3 className="font-bold">{title}</h3>
-      <p className="mt-1 text-sm leading-6 text-slate-400">
-        {text}
-      </p>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  placeholder,
-  type = "text"
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  type?: string;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-300">
-        {label}
-      </span>
-      <input
-        type={type}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none placeholder:text-slate-500 focus:border-violet-400/60"
-      />
-    </label>
-  );
-}
-
-function SupportLink() {
-  if (!support) {
-    return (
-      <span className="text-sm text-slate-400">
-        Support contact is not configured.
-      </span>
-    );
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || `Request failed (${response.status}).`);
   }
 
-  const number = support.replace(/\D/g, "");
-
-  return (
-    <a
-      href={`https://wa.me/${number}`}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-5 py-3 text-sm font-bold hover:bg-violet-400"
-    >
-      <Headphones size={17} />
-      Contact Support
-    </a>
-  );
+  return data;
 }
 
 export default function App() {
   const [selected, setSelected] = useState<Game | null>(null);
   const [packageId, setPackageId] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState<
-    "home" | "orders" | "admin"
-  >("home");
-
+  const [page, setPage] = useState<"home" | "orders" | "admin">("home");
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const [playerId, setPlayerId] = useState("");
@@ -165,254 +99,33 @@ export default function App() {
   const [customer, setCustomer] = useState("");
   const [utr, setUtr] = useState("");
 
-  const [orders, setOrders] = useState<Order[]>(readOrders);
   const [notice, setNotice] = useState("");
   const [checkout, setCheckout] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const [ignVerified, setIgnVerified] = useState(false);
-  const [ignName, setIgnName] = useState("");
-  const [verifyingIgn, setVerifyingIgn] = useState(false);
+  const [orderId, setOrderId] = useState("");
+  const [trackingPlayerId, setTrackingPlayerId] = useState("");
+  const [trackedOrder, setTrackedOrder] = useState<Order | null>(null);
+  const [trackingBusy, setTrackingBusy] = useState(false);
 
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [adminPassword, setAdminPassword] = useState("");
+  const [adminToken, setAdminToken] = useState("");
+  const [adminAuthenticated, setAdminAuthenticated] = useState(false);
+  const [adminOrders, setAdminOrders] = useState<Order[]>([]);
+  const [adminBusy, setAdminBusy] = useState(false);
 
   const filtered = useMemo(
     () =>
-      games.filter(g =>
-        `${g.name} ${g.category}`
-          .toLowerCase()
-          .includes(search.toLowerCase())
+      games.filter((g) =>
+        `${g.name} ${g.category}`.toLowerCase().includes(search.toLowerCase())
       ),
     [search]
   );
 
-  const chosenPackage = selected?.packages.find(
-    p => p.id === packageId
-  );
+  const chosenPackage = selected?.packages.find((p) => p.id === packageId);
 
-  const saveOrders = (next: Order[]) => {
-    setOrders(next);
-    localStorage.setItem(
-      ORDER_KEY,
-      JSON.stringify(next)
-    );
-  };
-
-  function resetVerification() {
-    setIgnVerified(false);
-    setIgnName("");
-    setNotice("");
-  }
-
-  function chooseGame(game: Game) {
-    setSelected(game);
-    setPackageId("");
-    setPlayerId("");
-    setServerId("");
-    setCustomer("");
-    setUtr("");
-    setCheckout(false);
-    resetVerification();
-  }
-
-  function choosePackage(id: string) {
-    setPackageId(id);
-    resetVerification();
-  }
-
-  async function verifyIgn() {
-    if (!selected || !chosenPackage || !playerId.trim()) {
-      setNotice(
-        "Select a package and enter your Player ID."
-      );
-      return;
-    }
-
-    const productId = chosenPackage.supplierProductId;
-    const gameSlug = selected.supplierGameSlug?.trim();
-
-    if (!productId && !gameSlug) {
-      setNotice(
-        `Supplier game details are not configured for ${selected.name}.`
-      );
-      return;
-    }
-
-    if (
-      selected.id === "mlbb" &&
-      !serverId.trim()
-    ) {
-      setNotice("Enter your MLBB Server ID.");
-      return;
-    }
-
-    const requestBody = {
-      ...(productId
-        ? { product_id: productId }
-        : {}),
-      ...(!productId && gameSlug
-        ? { game_slug: gameSlug }
-        : {}),
-      customer_id: playerId.trim(),
-      ...(serverId.trim()
-        ? { zone_id: serverId.trim() }
-        : {})
-    };
-
-    setVerifyingIgn(true);
-    resetVerification();
-
-    try {
-      const response = await fetch(
-        "/api/verify-ign",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(requestBody)
-        }
-      );
-
-      const result =
-        await response.json() as VerificationResponse;
-
-      if (!response.ok) {
-        throw new Error(
-          result.message ||
-          `Verification failed (${response.status}).`
-        );
-      }
-
-      const verified =
-        result.verified === true ||
-        result.data?.verified === true;
-
-      if (!verified) {
-        throw new Error(
-          result.message ||
-          "Supplier did not confirm this player. Check your details."
-        );
-      }
-
-      const name =
-        result.ign ||
-        result.customer_name ||
-        result.data?.ign ||
-        result.data?.customer_name;
-
-      if (!name) {
-        throw new Error(
-          "Supplier did not return a confirmed player name."
-        );
-      }
-
-      setIgnName(name);
-      setIgnVerified(true);
-      setNotice(`Player successfully verified: ${name}`);
-
-    } catch (error) {
-      setIgnVerified(false);
-      setIgnName("");
-
-      setNotice(
-        error instanceof Error
-          ? error.message
-          : "Unable to verify player. Please try again."
-      );
-    } finally {
-      setVerifyingIgn(false);
-    }
-  }
-
-  function startOrder() {
-    if (!selected || !chosenPackage) {
-      setNotice("Select a game package first.");
-      return;
-    }
-
-    if (!playerId.trim() || !customer.trim()) {
-      setNotice(
-        "Enter your Player ID and contact name to continue."
-      );
-      return;
-    }
-
-    if (!ignVerified) {
-      setNotice(
-        "Please verify your player ID before continuing."
-      );
-      return;
-    }
-
-    setNotice("");
-    setCheckout(true);
-  }
-
-  function submitOrder() {
-    if (!selected || !chosenPackage || !utr.trim()) {
-      setNotice(
-        "Enter your UTR / transaction reference."
-      );
-      return;
-    }
-
-    const order: Order = {
-      id: `NBA${Date.now().toString().slice(-8)}`,
-      game: selected.name,
-      packageName: chosenPackage.label,
-      price: chosenPackage.price,
-      playerId: playerId.trim(),
-      serverId: serverId.trim(),
-      customer: customer.trim(),
-      utr: utr.trim(),
-      status: "Payment review",
-      createdAt: new Date().toLocaleString("en-IN")
-    };
-
-    saveOrders([order, ...orders]);
-
-    setNotice(
-      `Order ${order.id} submitted for manual review. Save your order ID.`
-    );
-
-    setCheckout(false);
-    setSelected(null);
-    setPackageId("");
-    setPlayerId("");
-    setServerId("");
-    setCustomer("");
-    setUtr("");
-    resetVerification();
-    setPage("orders");
-  }
-
-  function updateStatus(
-    id: string,
-    status: Order["status"]
-  ) {
-    saveOrders(
-      orders.map(o =>
-        o.id === id
-          ? { ...o, status }
-          : o
-      )
-    );
-  }
-
-  function copy(text: string) {
-    if (!text) {
-      setNotice("Nothing to copy.");
-      return;
-    }
-
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text)
-        .then(() => setNotice("Copied to clipboard."))
-        .catch(() => setNotice("Unable to copy. Please copy manually."));
-    } else {
-      setNotice("Clipboard is not supported on this browser.");
-    }
+  function showMessage(message: string) {
+    setNotice(message);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function openHome() {
@@ -429,23 +142,214 @@ export default function App() {
     setCheckout(false);
     setMobileMenu(false);
     setNotice("");
+    setTrackedOrder(null);
   }
 
-  function loginAdmin() {
-    setNotice(
-      "This demo admin has no secure server-side authentication. Configure a protected admin backend before using it for real orders."
-    );
-    setAdminOpen(false);
-    setAdminPassword("");
+  function openAdmin() {
+    setPage("admin");
+    setSelected(null);
+    setCheckout(false);
+    setMobileMenu(false);
+    setNotice("");
+  }
+
+  function startOrder() {
+    if (!selected || !chosenPackage) {
+      showMessage("Please select a package first.");
+      return;
+    }
+
+    if (!playerId.trim() || !customer.trim()) {
+      showMessage("Enter your Player ID and contact name to continue.");
+      return;
+    }
+
+    setNotice("");
+    setCheckout(true);
+  }
+
+  async function submitOrder() {
+    if (!selected || !chosenPackage || !utr.trim()) {
+      showMessage("Enter your UTR / transaction reference.");
+      return;
+    }
+
+    setBusy(true);
+    setNotice("");
+
+    try {
+      const result = await apiRequest("/api/order", {
+        action: "create",
+        game: selected.name,
+        packageName: chosenPackage.label,
+        price: chosenPackage.price,
+        playerId: playerId.trim(),
+        serverId: serverId.trim(),
+        customer: customer.trim(),
+        utr: utr.trim(),
+      });
+
+      const newOrderId = result.order?.id || "";
+
+      setOrderId(newOrderId);
+      setSelected(null);
+      setPackageId("");
+      setPlayerId("");
+      setServerId("");
+      setCustomer("");
+      setUtr("");
+      setCheckout(false);
+      setPage("orders");
+
+      showMessage(
+        newOrderId
+          ? `Order ${newOrderId} submitted. Save your order ID to check its status.`
+          : result.message || "Your order has been submitted."
+      );
+    } catch (error) {
+      showMessage(
+        error instanceof Error ? error.message : "Could not submit your order."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkOrder() {
+    if (!orderId.trim() || !trackingPlayerId.trim()) {
+      showMessage("Enter your order ID and Player ID.");
+      return;
+    }
+
+    setTrackingBusy(true);
+    setTrackedOrder(null);
+    setNotice("");
+
+    try {
+      const result = await apiRequest("/api/order/status", {
+        order_id: orderId.trim(),
+        player_id: trackingPlayerId.trim(),
+      });
+
+      if (!result.order) {
+        throw new Error("No matching order was found.");
+      }
+
+      setTrackedOrder(result.order as Order);
+    } catch (error) {
+      showMessage(
+        error instanceof Error ? error.message : "Could not check your order."
+      );
+    } finally {
+      setTrackingBusy(false);
+    }
+  }
+
+  async function adminLogin() {
+    if (!adminToken.trim()) {
+      showMessage("Enter your admin token.");
+      return;
+    }
+
+    setAdminBusy(true);
+    setNotice("");
+
+    try {
+      const result = await apiRequest(
+        "/api/order",
+        { action: "list" },
+        adminToken.trim()
+      );
+
+      setAdminOrders(result.orders || []);
+      setAdminAuthenticated(true);
+      showMessage("Admin access verified.");
+    } catch (error) {
+      setAdminAuthenticated(false);
+      showMessage(
+        error instanceof Error ? error.message : "Admin authentication failed."
+      );
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
+  async function refreshAdminOrders() {
+    if (!adminToken.trim()) return;
+
+    setAdminBusy(true);
+
+    try {
+      const result = await apiRequest(
+        "/api/order",
+        { action: "list" },
+        adminToken.trim()
+      );
+
+      setAdminOrders(result.orders || []);
+      setNotice("Orders refreshed.");
+    } catch (error) {
+      showMessage(
+        error instanceof Error ? error.message : "Could not load orders."
+      );
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
+  async function updateStatus(id: string, status: OrderStatus) {
+    setAdminBusy(true);
+    setNotice("");
+
+    try {
+      await apiRequest(
+        "/api/order",
+        {
+          action: "update",
+          orderId: id,
+          status,
+        },
+        adminToken.trim()
+      );
+
+      setAdminOrders((previous) =>
+        previous.map((order) =>
+          order.id === id
+            ? { ...order, status, updatedAt: new Date().toISOString() }
+            : order
+        )
+      );
+
+      showMessage(`Order ${id} updated to ${status}.`);
+    } catch (error) {
+      showMessage(
+        error instanceof Error ? error.message : "Could not update order."
+      );
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
+  function logoutAdmin() {
+    setAdminToken("");
+    setAdminAuthenticated(false);
+    setAdminOrders([]);
+    showMessage("Admin session ended.");
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showMessage("Copied to clipboard.");
+    } catch {
+      showMessage("Could not copy. Please copy it manually.");
+    }
   }
 
   return (
     <div className="min-h-screen bg-ink text-white">
-
       <div className="border-b border-white/5 bg-violet-500/10 px-4 py-2 text-center text-xs text-violet-200">
-        <span className="font-semibold">
-          WELCOME TO NBAHURTING OFFICIAL
-        </span>
+        <span className="font-semibold">WELCOME TO NBAHURTING OFFICIAL</span>
         <span className="hidden sm:inline">
           {" "}— Your gaming top-up destination.
         </span>
@@ -453,7 +357,6 @@ export default function App() {
 
       <header className="sticky top-0 z-40 border-b border-white/5 bg-[#10101a]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
-
           <button
             onClick={openHome}
             className="flex items-center gap-3 text-left"
@@ -461,8 +364,9 @@ export default function App() {
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 shadow-glow">
               <Gamepad2 size={22} />
             </span>
+
             <span>
-              <span className="block display text-sm font-bold tracking-wide">
+              <span className="display block text-sm font-bold tracking-wide">
                 NBAHURTING
               </span>
               <span className="block text-[10px] font-bold tracking-[.28em] text-violet-300">
@@ -472,21 +376,18 @@ export default function App() {
           </button>
 
           <nav className="hidden items-center gap-8 text-sm text-slate-300 md:flex">
-            <button onClick={openHome}>Home</button>
-            <button
-              onClick={() => {
-                openHome();
-                setTimeout(() => {
-                  document.getElementById("games")?.scrollIntoView({
-                    behavior: "smooth"
-                  });
-                }, 0);
-              }}
-            >
-              Games
+            <button onClick={openHome} className="hover:text-white">
+              Home
             </button>
-            <button onClick={openOrders}>My Orders</button>
-            <a href="#help">Help</a>
+            <a href="#games" className="hover:text-white">
+              Games
+            </a>
+            <button onClick={openOrders} className="hover:text-white">
+              My Orders
+            </button>
+            <a href="#help" className="hover:text-white">
+              Help
+            </a>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -494,7 +395,8 @@ export default function App() {
               onClick={openOrders}
               className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-200 hover:bg-white/5 sm:flex"
             >
-              <ShoppingBag size={16} /> Orders
+              <ShoppingBag size={16} />
+              Orders
             </button>
 
             <button
@@ -509,16 +411,10 @@ export default function App() {
 
         {mobileMenu && (
           <div className="border-t border-white/10 px-5 py-4 md:hidden">
-            <button
-              className="block py-2"
-              onClick={openHome}
-            >
+            <button className="block py-2" onClick={openHome}>
               Home
             </button>
-            <button
-              className="block py-2"
-              onClick={openOrders}
-            >
+            <button className="block py-2" onClick={openOrders}>
               My Orders
             </button>
             <a
@@ -533,14 +429,10 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-10">
-
         {notice && (
           <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-violet-400/20 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">
             <span>{notice}</span>
-            <button
-              onClick={() => setNotice("")}
-              aria-label="Dismiss"
-            >
+            <button onClick={() => setNotice("")} aria-label="Dismiss">
               <X size={16} />
             </button>
           </div>
@@ -553,38 +445,43 @@ export default function App() {
 
               <div className="relative max-w-2xl">
                 <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-violet-300/25 bg-violet-300/10 px-3 py-1.5 text-xs font-semibold text-violet-200">
-                  <Zap size={14} /> FAST • SIMPLE • SECURE
+                  <Zap size={14} />
+                  FAST • SIMPLE • SECURE
                 </div>
 
                 <h1 className="display text-4xl font-bold leading-[1.08] sm:text-6xl">
-                  LEVEL UP YOUR<br />
+                  LEVEL UP YOUR
+                  <br />
                   <span className="bg-gradient-to-r from-violet-300 to-fuchsia-300 bg-clip-text text-transparent">
                     GAME.
                   </span>
                 </h1>
 
                 <p className="mt-5 max-w-lg text-sm leading-6 text-slate-300 sm:text-base">
-                  Top up your favourite games with a simple checkout experience.
-                  Choose a game, select a package and submit your payment reference.
+                  Top up your favourite games with a simple checkout
+                  experience. Choose a game, select a package and submit your
+                  payment reference.
                 </p>
 
                 <a
                   href="#games"
                   className="mt-7 inline-flex items-center gap-2 rounded-xl bg-violet-500 px-5 py-3 text-sm font-bold shadow-glow transition hover:bg-violet-400"
                 >
-                  Explore games <ChevronRight size={17} />
+                  Explore games
+                  <ChevronRight size={17} />
                 </a>
               </div>
 
               <div className="absolute bottom-5 right-7 hidden select-none text-[150px] opacity-[.12] lg:block">
                 🎮
               </div>
+              <div className="absolute right-12 top-12 hidden h-24 w-24 rotate-12 rounded-3xl border border-violet-200/20 bg-white/5 lg:block" />
             </section>
 
             <section className="grid grid-cols-1 gap-3 py-7 sm:grid-cols-3">
               <Feature
                 icon={<ShieldCheck />}
-                title="Manual payment review"
+                title="Payment review"
                 text="Payment references are checked before order approval."
               />
               <Feature
@@ -620,7 +517,7 @@ export default function App() {
                   />
                   <input
                     value={search}
-                    onChange={e => setSearch(e.target.value)}
+                    onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search games..."
                     className="w-full rounded-xl border border-white/10 bg-panel py-3 pl-10 pr-4 text-sm outline-none placeholder:text-slate-500 focus:border-violet-400/60"
                   />
@@ -628,10 +525,15 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {filtered.map(g => (
+                {filtered.map((g) => (
                   <button
                     key={g.id}
-                    onClick={() => chooseGame(g)}
+                    onClick={() => {
+                      setSelected(g);
+                      setPackageId("");
+                      setCheckout(false);
+                      setNotice("");
+                    }}
                     className={`game-card overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${g.color} p-5 text-left`}
                   >
                     <div className="flex items-start justify-between">
@@ -643,10 +545,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    <h3 className="mt-7 text-lg font-bold">
-                      {g.name}
-                    </h3>
-
+                    <h3 className="mt-7 text-lg font-bold">{g.name}</h3>
                     <p className="mt-1 text-xs text-slate-300">
                       {g.description}
                     </p>
@@ -668,17 +567,14 @@ export default function App() {
               )}
             </section>
 
-            <section
-              id="help"
-              className="mt-10 rounded-2xl border border-white/10 bg-panel p-6 sm:p-8"
-            >
+            <section className="mt-10 rounded-2xl border border-white/10 bg-panel p-6 sm:p-8">
               <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">
                     Need a hand?
                   </p>
                   <h2 className="display mt-2 text-2xl font-bold">
-                    We're here to help.
+                    24/7 Customer Support
                   </h2>
                   <p className="mt-2 text-sm text-slate-400">
                     Contact support with your order ID for assistance.
@@ -687,6 +583,8 @@ export default function App() {
                 <SupportLink />
               </div>
             </section>
+
+            <CommunityLinks />
           </>
         )}
 
@@ -699,19 +597,18 @@ export default function App() {
               }}
               className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
             >
-              <ArrowLeft size={16} /> Back to games
+              <ArrowLeft size={16} />
+              Back to games
             </button>
 
             <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
               <section className="rounded-2xl border border-white/10 bg-panel p-5 sm:p-7">
-
                 <div className="flex items-center gap-4 border-b border-white/10 pb-5">
                   <span
                     className={`grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br ${selected.color} text-4xl`}
                   >
                     {selected.icon}
                   </span>
-
                   <div>
                     <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
                       {selected.category}
@@ -732,10 +629,10 @@ export default function App() {
                     </h2>
 
                     <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {selected.packages.map(p => (
+                      {selected.packages.map((p) => (
                         <button
                           key={p.id}
-                          onClick={() => choosePackage(p.id)}
+                          onClick={() => setPackageId(p.id)}
                           className={`rounded-xl border p-4 text-left transition ${
                             packageId === p.id
                               ? "border-violet-400 bg-violet-500/15"
@@ -743,14 +640,11 @@ export default function App() {
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-semibold">
-                              {p.label}
-                            </span>
+                            <span className="font-semibold">{p.label}</span>
                             <span className="font-bold text-violet-200">
                               {money(p.price)}
                             </span>
                           </div>
-
                           {p.note && (
                             <p className="mt-1 text-xs text-slate-400">
                               {p.note}
@@ -768,23 +662,15 @@ export default function App() {
                       <Field
                         label="Player ID"
                         value={playerId}
-                        onChange={v => {
-                          setPlayerId(v);
-                          resetVerification();
-                        }}
+                        onChange={setPlayerId}
                         placeholder="Enter your in-game ID"
                       />
-
                       <Field
                         label="Server ID (if applicable)"
                         value={serverId}
-                        onChange={v => {
-                          setServerId(v);
-                          resetVerification();
-                        }}
+                        onChange={setServerId}
                         placeholder="Enter server ID"
                       />
-
                       <div className="sm:col-span-2">
                         <Field
                           label="Your name / contact name"
@@ -795,455 +681,612 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="mt-6 rounded-xl border border-white/10 bg-black/20 p-4">
-                      <div className="flex items-center gap-2">
-                        <ShieldCheck
-                          size={19}
-                          className="text-violet-300"
-                        />
-                        <h3 className="font-bold">
-                          3. Verify your player ID
-                        </h3>
-                      </div>
-
-                      <p className="mt-2 text-sm leading-6 text-slate-400">
-                        Verify your player details with the supplier before continuing.
-                      </p>
-
-                      {ignVerified ? (
-                        <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/10 p-3 text-sm text-emerald-300">
-                          <Check size={18} />
-                          Verified player: {ignName}
-                        </div>
-                      ) : (
-                        <button
-                          onClick={verifyIgn}
-                          disabled={verifyingIgn}
-                          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-violet-400/30 bg-violet-500/15 px-4 py-3 text-sm font-bold text-violet-200 transition hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-                        >
-                          {verifyingIgn ? (
-                            <>
-                              <RefreshCw
-                                size={16}
-                                className="animate-spin"
-                              />
-                              Verifying...
-                            </>
-                          ) : (
-                            <>
-                              <ShieldCheck size={16} />
-                              Verify Player ID
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </div>
-
                     <button
+                      disabled={!chosenPackage}
                       onClick={startOrder}
-                      disabled={!chosenPackage || !ignVerified}
-                      className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-4 font-bold shadow-glow transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3.5 font-bold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      Continue to checkout
+                      Continue to payment
                       <ChevronRight size={18} />
                     </button>
                   </>
                 ) : (
                   <>
-                    <h2 className="mt-6 text-xl font-bold">
-                      Complete your order
+                    <h2 className="mt-6 text-lg font-bold">
+                      3. Payment details
                     </h2>
 
-                    <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4">
-                      <div className="flex justify-between gap-3 text-sm">
-                        <span className="text-slate-400">Game</span>
-                        <span className="font-semibold">
-                          {selected.name}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex justify-between gap-3 text-sm">
-                        <span className="text-slate-400">Package</span>
-                        <span className="font-semibold">
+                    <div className="mt-4 rounded-xl border border-violet-300/20 bg-violet-500/10 p-4">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-slate-300">
                           {chosenPackage?.label}
                         </span>
-                      </div>
-
-                      <div className="mt-3 flex justify-between gap-3 text-sm">
-                        <span className="text-slate-400">Player ID</span>
-                        <span className="font-semibold">
-                          {playerId}
-                        </span>
-                      </div>
-
-                      {serverId && (
-                        <div className="mt-3 flex justify-between gap-3 text-sm">
-                          <span className="text-slate-400">Server ID</span>
-                          <span className="font-semibold">
-                            {serverId}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="mt-4 flex justify-between border-t border-white/10 pt-4">
-                        <span className="font-bold">Total</span>
-                        <span className="text-xl font-bold text-violet-200">
+                        <strong className="text-lg">
                           {money(chosenPackage?.price || 0)}
-                        </span>
+                        </strong>
                       </div>
+                      <p className="mt-2 text-xs text-slate-400">
+                        Player ID: {playerId}
+                        {serverId && ` • Server: ${serverId}`}
+                      </p>
                     </div>
 
-                    <h3 className="mt-7 font-bold">
-                      Payment details
-                    </h3>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                      <div className="rounded-xl border border-white/10 bg-black/15 p-4">
+                        <p className="text-sm font-semibold">Pay using UPI</p>
 
-                    {qrUrl ? (
-                      <div className="mt-4 flex justify-center rounded-xl bg-white p-4">
-                        <img
-                          src={qrUrl}
-                          alt="UPI payment QR code"
-                          className="max-h-64 max-w-full object-contain"
-                        />
-                      </div>
-                    ) : (
-                      <div className="mt-4 rounded-xl border border-dashed border-white/20 p-5 text-center text-sm text-slate-400">
-                        Payment QR is not configured.
-                      </div>
-                    )}
+                        {qrUrl ? (
+                          <img
+                            src={qrUrl}
+                            alt="Store UPI QR code"
+                            className="mx-auto my-4 max-h-48 rounded-lg bg-white p-2"
+                          />
+                        ) : (
+                          <div className="my-4 grid h-36 place-items-center rounded-lg border border-dashed border-white/15 text-center text-xs text-slate-500">
+                            UPI QR not configured yet
+                            <br />
+                            Add VITE_PAYMENT_QR_URL
+                          </div>
+                        )}
 
-                    {upi ? (
-                      <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
-                        <p className="text-xs text-slate-400">
-                          UPI ID
-                        </p>
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="break-all font-semibold">
-                            {upi}
+                        <p className="text-xs text-slate-400">UPI ID</p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="break-all text-sm font-semibold">
+                            {upi || "Not configured"}
                           </span>
-                          <button
-                            onClick={() => copy(upi)}
-                            className="rounded-lg bg-white/10 p-2"
-                            aria-label="Copy UPI ID"
-                          >
-                            <Copy size={16} />
-                          </button>
+                          {upi && (
+                            <button
+                              onClick={() => void copy(upi)}
+                              className="rounded-lg bg-white/10 p-2"
+                              aria-label="Copy UPI ID"
+                            >
+                              <Copy size={15} />
+                            </button>
+                          )}
                         </div>
 
-                        {payee && (
-                          <p className="mt-2 text-xs text-slate-400">
-                            Payee: {payee}
-                          </p>
-                        )}
+                        <p className="mt-2 text-xs text-slate-500">
+                          Check the recipient and amount before paying.
+                        </p>
                       </div>
-                    ) : (
-                      <p className="mt-3 text-sm text-amber-300">
-                        UPI ID is not configured.
-                      </p>
-                    )}
 
-                    <div className="mt-6">
-                      <Field
-                        label="UTR / transaction reference"
-                        value={utr}
-                        onChange={setUtr}
-                        placeholder="Enter payment UTR"
-                      />
+                      <div className="rounded-xl border border-white/10 bg-black/15 p-4">
+                        <p className="text-sm font-semibold">
+                          Submit payment reference
+                        </p>
+                        <p className="mt-2 text-xs leading-5 text-slate-400">
+                          After completing payment, enter the UTR / transaction
+                          reference below. Your order will be reviewed by the
+                          store team.
+                        </p>
+
+                        <label className="mt-5 block text-xs font-semibold text-slate-300">
+                          UTR / Transaction reference
+                        </label>
+                        <input
+                          value={utr}
+                          onChange={(e) => setUtr(e.target.value)}
+                          placeholder="Enter transaction reference"
+                          className="mt-2 w-full rounded-xl border border-white/10 bg-ink px-3 py-3 text-sm outline-none focus:border-violet-400/60"
+                        />
+
+                        <button
+                          disabled={busy}
+                          onClick={() => void submitOrder()}
+                          className="mt-4 w-full rounded-xl bg-violet-500 px-4 py-3 text-sm font-bold hover:bg-violet-400 disabled:opacity-50"
+                        >
+                          {busy ? "Submitting..." : "Submit order"}
+                        </button>
+                      </div>
                     </div>
-
-                    <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-500/10 p-3 text-xs leading-5 text-amber-200">
-                      <Info size={17} className="mt-0.5 shrink-0" />
-                      Payment is not automatically verified. Submit your reference for manual review.
-                    </div>
-
-                    <button
-                      onClick={submitOrder}
-                      className="mt-6 w-full rounded-xl bg-violet-500 px-5 py-4 font-bold hover:bg-violet-400"
-                    >
-                      Submit order for review
-                    </button>
 
                     <button
                       onClick={() => setCheckout(false)}
-                      className="mt-3 w-full rounded-xl border border-white/10 px-5 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5"
+                      className="mt-4 text-sm text-slate-400 hover:text-white"
                     >
-                      Back
+                      ← Back to player details
                     </button>
                   </>
                 )}
               </section>
 
               <aside className="h-fit rounded-2xl border border-white/10 bg-panel p-5">
-                <h2 className="font-bold">Order summary</h2>
+                <h3 className="font-bold">Order summary</h3>
 
-                <div className="mt-4 flex items-center gap-3">
-                  <span className="grid h-12 w-12 place-items-center rounded-xl bg-white/5 text-2xl">
-                    {selected.icon}
+                <div className="mt-4 space-y-3 border-b border-white/10 pb-4 text-sm">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Game</span>
+                    <span className="text-white">{selected.name}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Package</span>
+                    <span className="text-right text-white">
+                      {chosenPackage?.label || "Not selected"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Player ID</span>
+                    <span className="text-white">{playerId || "—"}</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-between pt-4 font-bold">
+                  <span>Total</span>
+                  <span className="text-xl text-violet-200">
+                    {money(chosenPackage?.price || 0)}
                   </span>
-                  <div>
-                    <p className="font-semibold">{selected.name}</p>
-                    <p className="text-xs text-slate-400">
-                      {chosenPackage?.label || "No package selected"}
-                    </p>
-                  </div>
                 </div>
 
-                <div className="mt-5 border-t border-white/10 pt-4">
-                  <div className="flex justify-between text-sm text-slate-400">
-                    <span>Package price</span>
-                    <span>
-                      {money(chosenPackage?.price || 0)}
-                    </span>
-                  </div>
-
-                  <div className="mt-4 flex justify-between font-bold">
-                    <span>Total</span>
-                    <span className="text-violet-200">
-                      {money(chosenPackage?.price || 0)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-5 flex items-start gap-2 text-xs leading-5 text-slate-400">
-                  <ShieldCheck
-                    size={16}
-                    className="mt-0.5 shrink-0 text-violet-300"
-                  />
-                  Check your player ID and package before submitting.
-                </div>
+                <p className="mt-4 text-xs leading-5 text-slate-500">
+                  Confirm the final availability and price with the store
+                  before payment.
+                </p>
               </aside>
             </div>
           </>
         )}
 
         {page === "orders" && (
-          <section>
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">
-                  Your purchases
-                </p>
-                <h1 className="display mt-2 text-3xl font-bold">
-                  My Orders
-                </h1>
-                <p className="mt-1 text-sm text-slate-400">
-                  Orders saved on this browser.
-                </p>
+          <section className="mx-auto max-w-4xl">
+            <div className="mb-6">
+              <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">
+                Order centre
+              </p>
+              <h1 className="display mt-2 text-3xl font-bold">My Orders</h1>
+              <p className="mt-2 text-sm text-slate-400">
+                Enter your order ID and Player ID to check the latest status.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-panel p-5 sm:p-7">
+              <h2 className="font-bold">Track your order</h2>
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Order ID"
+                  value={orderId}
+                  onChange={setOrderId}
+                  placeholder="Example: NBA-XXXXXXXXXXXX"
+                />
+                <Field
+                  label="Player ID"
+                  value={trackingPlayerId}
+                  onChange={setTrackingPlayerId}
+                  placeholder="Enter your in-game ID"
+                />
               </div>
 
               <button
-                onClick={openHome}
-                className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-4 py-3 text-sm font-bold"
+                disabled={trackingBusy}
+                onClick={() => void checkOrder()}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3 font-bold hover:bg-violet-400 disabled:opacity-50 sm:w-auto"
               >
-                <Gamepad2 size={16} />
-                Shop now
+                <Search size={17} />
+                {trackingBusy ? "Checking..." : "Check order status"}
               </button>
+
+              {trackedOrder && (
+                <div className="mt-6 rounded-xl border border-violet-300/20 bg-violet-500/10 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-slate-400">Order ID</p>
+                      <p className="mt-1 font-bold">{trackedOrder.id}</p>
+                    </div>
+                    <Status status={trackedOrder.status} />
+                  </div>
+
+                  <div className="mt-4 grid gap-3 border-t border-white/10 pt-4 text-sm sm:grid-cols-2">
+                    <InfoRow label="Game" value={trackedOrder.game} />
+                    <InfoRow label="Package" value={trackedOrder.packageName} />
+                    <InfoRow label="Player ID" value={trackedOrder.playerId} />
+                    <InfoRow
+                      label="Amount"
+                      value={money(trackedOrder.price)}
+                    />
+                    <InfoRow
+                      label="Created"
+                      value={new Date(trackedOrder.createdAt).toLocaleString("en-IN")}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => void copy(trackedOrder.id)}
+                    className="mt-4 inline-flex items-center gap-2 text-xs text-violet-200 hover:text-white"
+                  >
+                    <Copy size={14} />
+                    Copy order ID
+                  </button>
+                </div>
+              )}
             </div>
 
-            {orders.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-panel px-5 py-14 text-center">
-                <PackageCheck
-                  size={42}
-                  className="mx-auto text-slate-500"
-                />
-                <h2 className="mt-4 text-lg font-bold">
-                  No orders yet
-                </h2>
-                <p className="mt-2 text-sm text-slate-400">
-                  Your submitted orders will appear here.
-                </p>
+            <div className="mt-5 rounded-xl border border-white/10 bg-panel p-5">
+              <h3 className="font-bold">Order status guide</h3>
+              <div className="mt-3 space-y-3 text-sm text-slate-400">
+                <p><strong className="text-amber-200">Payment review:</strong> Your payment reference is waiting for review.</p>
+                <p><strong className="text-sky-300">Approved:</strong> The store has approved the payment.</p>
+                <p><strong className="text-rose-300">Rejected:</strong> Contact support for help with the payment.</p>
+                <p><strong className="text-emerald-300">Delivered:</strong> The order has been marked delivered.</p>
               </div>
-            ) : (
-              <div className="grid gap-4">
-                {orders.map(order => (
-                  <article
-                    key={order.id}
-                    className="rounded-2xl border border-white/10 bg-panel p-5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-xs text-slate-400">
-                          Order ID
-                        </p>
-                        <button
-                          onClick={() => copy(order.id)}
-                          className="mt-1 inline-flex items-center gap-2 font-bold text-violet-200"
-                        >
-                          {order.id}
-                          <Copy size={14} />
-                        </button>
-                      </div>
-
-                      <span className={`rounded-full px-3 py-1 text-xs font-bold ${
-                        order.status === "Delivered"
-                          ? "bg-emerald-500/10 text-emerald-300"
-                          : order.status === "Approved"
-                            ? "bg-blue-500/10 text-blue-300"
-                            : "bg-amber-500/10 text-amber-300"
-                      }`}>
-                        {order.status}
-                      </span>
-                    </div>
-
-                    <div className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-                      <div>
-                        <p className="text-xs text-slate-400">Game</p>
-                        <p className="mt-1 font-semibold">
-                          {order.game}
-                        </p>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-slate-400">Package</p>
-                        <p className="mt-1 font-semibold">
-                          {order.packageName}
-                        </p>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-slate-400">Amount</p>
-                        <p className="mt-1 font-semibold text-violet-200">
-                          {money(order.price)}
-                        </p>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-slate-400">Player ID</p>
-                        <p className="mt-1 font-semibold">
-                          {order.playerId}
-                        </p>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-slate-400">UTR</p>
-                        <p className="mt-1 break-all font-semibold">
-                          {order.utr}
-                        </p>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-slate-400">Date</p>
-                        <p className="mt-1 font-semibold">
-                          {order.createdAt}
-                        </p>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
+            </div>
           </section>
         )}
 
         {page === "admin" && (
-          <section>
-            <div className="mb-6">
-              <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">
-                Store management
-              </p>
-              <h1 className="display mt-2 text-3xl font-bold">
-                Demo Admin
-              </h1>
-              <p className="mt-2 text-sm text-slate-400">
-                This browser-only admin is for demonstration, not secure order management.
-              </p>
+          <section className="mx-auto max-w-5xl">
+            <div className="mb-6 flex items-center gap-3">
+              <LayoutDashboard className="text-violet-300" />
+              <div>
+                <h1 className="display text-3xl font-bold">Admin Panel</h1>
+                <p className="text-sm text-slate-400">
+                  Secure access to shared customer orders.
+                </p>
+              </div>
             </div>
 
-            {orders.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-panel p-8 text-center text-slate-400">
-                No demo orders available.
+            {!adminAuthenticated ? (
+              <div className="mx-auto max-w-md rounded-2xl border border-white/10 bg-panel p-6 sm:p-8">
+                <span className="grid h-14 w-14 place-items-center rounded-2xl bg-violet-500/15 text-violet-300">
+                  <LockKeyhole size={26} />
+                </span>
+
+                <h2 className="mt-5 text-xl font-bold">Admin authentication</h2>
+                <p className="mt-2 text-sm leading-6 text-slate-400">
+                  Enter the admin token configured privately in your Netlify
+                  environment variables.
+                </p>
+
+                <label className="mt-5 block">
+                  <span className="text-xs font-semibold text-slate-300">
+                    Admin token
+                  </span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={adminToken}
+                    onChange={(e) => setAdminToken(e.target.value)}
+                    placeholder="Enter admin token"
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm outline-none focus:border-violet-400/60"
+                  />
+                </label>
+
+                <button
+                  disabled={adminBusy}
+                  onClick={() => void adminLogin()}
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3 font-bold hover:bg-violet-400 disabled:opacity-50"
+                >
+                  <LockKeyhole size={16} />
+                  {adminBusy ? "Checking..." : "Login"}
+                </button>
               </div>
             ) : (
-              <div className="grid gap-4">
-                {orders.map(order => (
-                  <article
-                    key={order.id}
-                    className="rounded-2xl border border-white/10 bg-panel p-5"
-                  >
-                    <div className="flex flex-wrap justify-between gap-3">
-                      <div>
-                        <h3 className="font-bold">{order.id}</h3>
-                        <p className="mt-1 text-sm text-slate-400">
-                          {order.customer} · {order.game} · {order.packageName}
-                        </p>
-                      </div>
-                      <strong className="text-violet-200">
-                        {money(order.price)}
-                      </strong>
-                    </div>
+              <>
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-4">
+                  <div className="flex items-center gap-2 text-sm text-emerald-200">
+                    <CheckCircle2 size={18} />
+                    Admin access verified
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      disabled={adminBusy}
+                      onClick={() => void refreshAdminOrders()}
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5 disabled:opacity-50"
+                    >
+                      <RefreshCw size={14} />
+                      Refresh
+                    </button>
+                    <button
+                      onClick={logoutAdmin}
+                      className="rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5"
+                    >
+                      Logout
+                    </button>
+                  </div>
+                </div>
 
-                    <p className="mt-3 break-all text-xs text-slate-400">
-                      Player: {order.playerId} · UTR: {order.utr}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Stat label="Total orders" value={String(adminOrders.length)} />
+                  <Stat
+                    label="Awaiting review"
+                    value={String(
+                      adminOrders.filter((o) => o.status === "Payment review").length
+                    )}
+                  />
+                  <Stat
+                    label="Delivered"
+                    value={String(
+                      adminOrders.filter((o) => o.status === "Delivered").length
+                    )}
+                  />
+                </div>
+
+                <div className="mt-6 space-y-3">
+                  {adminOrders.length === 0 && (
+                    <p className="rounded-xl border border-white/10 bg-panel p-6 text-center text-sm text-slate-400">
+                      No customer orders found.
                     </p>
+                  )}
 
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        onClick={() => updateStatus(order.id, "Payment review")}
-                        className="rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5"
-                      >
-                        Review
-                      </button>
+                  {adminOrders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="rounded-xl border border-white/10 bg-panel p-4 sm:p-5"
+                    >
+                      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold">{o.id}</p>
+                            <Status status={o.status} />
+                          </div>
 
-                      <button
-                        onClick={() => updateStatus(order.id, "Approved")}
-                        className="rounded-lg bg-blue-500/15 px-3 py-2 text-xs text-blue-300 hover:bg-blue-500/25"
-                      >
-                        Approve
-                      </button>
+                          <p className="mt-2 text-sm text-slate-300">
+                            {o.game} · {o.packageName}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Customer: {o.customer}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Player ID: {o.playerId}
+                            {o.serverId && ` · Server ID: ${o.serverId}`}
+                          </p>
+                          <p className="mt-1 break-all text-xs text-slate-400">
+                            UTR: {o.utr}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {new Date(o.createdAt).toLocaleString("en-IN")}
+                          </p>
+                        </div>
 
-                      <button
-                        onClick={() => updateStatus(order.id, "Delivered")}
-                        className="rounded-lg bg-emerald-500/15 px-3 py-2 text-xs text-emerald-300 hover:bg-emerald-500/25"
-                      >
-                        Delivered
-                      </button>
+                        <div className="shrink-0 md:text-right">
+                          <p className="text-xl font-bold text-violet-200">
+                            {money(o.price)}
+                          </p>
+                          <button
+                            onClick={() => void copy(o.id)}
+                            className="mt-2 inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
+                          >
+                            <Copy size={13} />
+                            Copy ID
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+                        <button
+                          disabled={adminBusy || o.status === "Approved"}
+                          onClick={() => void updateStatus(o.id, "Approved")}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/30 px-3 py-2 text-xs text-sky-300 hover:bg-sky-400/10 disabled:opacity-40"
+                        >
+                          <CheckCircle2 size={14} />
+                          Approve
+                        </button>
+
+                        <button
+                          disabled={adminBusy || o.status === "Rejected"}
+                          onClick={() => void updateStatus(o.id, "Rejected")}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-400/30 px-3 py-2 text-xs text-rose-300 hover:bg-rose-400/10 disabled:opacity-40"
+                        >
+                          <XCircle size={14} />
+                          Reject
+                        </button>
+
+                        <button
+                          disabled={adminBusy || o.status !== "Approved"}
+                          onClick={() => void updateStatus(o.id, "Delivered")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-3 py-2 text-xs font-semibold hover:bg-violet-400 disabled:opacity-40"
+                        >
+                          <PackageCheck size={14} />
+                          Mark delivered
+                        </button>
+
+                        <button
+                          disabled={adminBusy || o.status === "Payment review"}
+                          onClick={() => void updateStatus(o.id, "Payment review")}
+                          className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-40"
+                        >
+                          Reset to review
+                        </button>
+                      </div>
                     </div>
-                  </article>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         )}
-
       </main>
 
-      <footer className="mt-12 border-t border-white/10 bg-[#10101a]">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 py-8 text-sm text-slate-400 sm:flex-row sm:items-center sm:px-6">
-          <div>
-            <p className="font-bold tracking-wide text-white">
-              NBAHURTING OFFICIAL
-            </p>
-            <p className="mt-1 text-xs">
-              Gaming top-up store.
+      <footer id="help" className="mt-12 border-t border-white/5 bg-[#0c0c14]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+          <div className="lg:col-span-2">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500">
+                <Gamepad2 />
+              </span>
+              <span className="display font-bold">
+                NBAHURTING OFFICIAL
+              </span>
+            </div>
+
+            <p className="mt-4 max-w-sm text-sm leading-6 text-slate-400">
+              Your gaming top-up destination. Browse packages, submit an order
+              and track its status.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              onClick={openHome}
-              className="hover:text-white"
-            >
-              Home
-            </button>
-            <button
-              onClick={openOrders}
-              className="hover:text-white"
-            >
-              My Orders
-            </button>
-            <button
-              onClick={() => {
-                setPage("admin");
-                setSelected(null);
-                setCheckout(false);
-              }}
-              className="inline-flex items-center gap-1 hover:text-white"
-            >
-              <LayoutDashboard size={14} />
-              Demo Admin
-            </button>
+          <div>
+            <h3 className="font-bold">Quick links</h3>
+            <div className="mt-3 space-y-2 text-sm text-slate-400">
+              <button className="block hover:text-white" onClick={openHome}>
+                Home
+              </button>
+              <button className="block hover:text-white" onClick={openOrders}>
+                My Orders
+              </button>
+              <button className="block hover:text-white" onClick={openAdmin}>
+                Admin Panel
+              </button>
+            </div>
           </div>
+
+          <div>
+            <h3 className="font-bold">Support</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-400">
+              For help with an order, contact the store team and provide your
+              order ID.
+            </p>
+            <div className="mt-3">
+              <SupportLink />
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-white/5 px-4 py-4 text-center text-xs text-slate-600">
+          © {new Date().getFullYear()} NBAHURTING OFFICIAL. All rights reserved.
         </div>
       </footer>
     </div>
+  );
+}
+
+function Feature({
+  icon,
+  title,
+  text,
+}: {
+  icon: ReactNode;
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="flex gap-3 rounded-2xl border border-white/8 bg-panel/70 p-4">
+      <span className="text-violet-300">{icon}</span>
+      <div>
+        <h3 className="text-sm font-bold">{title}</h3>
+        <p className="mt-1 text-xs leading-5 text-slate-400">{text}</p>
+      </div>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold text-slate-300">{label}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="mt-2 w-full rounded-xl border border-white/10 bg-black/15 px-3 py-3 text-sm outline-none placeholder:text-slate-600 focus:border-violet-400/60"
+      />
+    </label>
+  );
+}
+
+function Status({ status }: { status: OrderStatus }) {
+  const styles: Record<OrderStatus, string> = {
+    "Payment review": "bg-amber-400/10 text-amber-200",
+    Approved: "bg-sky-400/10 text-sky-300",
+    Rejected: "bg-rose-400/10 text-rose-300",
+    Delivered: "bg-emerald-400/10 text-emerald-300",
+  };
+
+  return (
+    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${styles[status]}`}>
+      {status}
+    </span>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-panel p-5">
+      <p className="text-xs text-slate-400">{label}</p>
+      <p className="display mt-2 text-3xl font-bold">{value}</p>
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 break-words font-medium text-slate-200">{value}</p>
+    </div>
+  );
+}
+
+function SupportLink() {
+  const number = support?.replace(/\D/g, "");
+
+  return number ? (
+    <a
+      href={`https://wa.me/${number}`}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 px-4 py-2.5 text-sm font-semibold text-violet-200 hover:bg-violet-500/10"
+    >
+      <Headphones size={16} />
+      WhatsApp support
+    </a>
+  ) : (
+    <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-400">
+      <Info size={15} />
+      Add support number in .env
+    </span>
+  );
+}
+
+function CommunityLinks() {
+  return (
+    <section className="mt-5 rounded-2xl border border-violet-300/15 bg-gradient-to-r from-violet-500/10 to-fuchsia-500/10 p-6 sm:p-8">
+      <div className="text-center">
+        <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-300">
+          Join our community
+        </p>
+        <h2 className="display mt-2 text-2xl font-bold">
+          Stay connected
+        </h2>
+        <p className="mt-2 text-sm text-slate-400">
+          Follow NBAHURTING OFFICIAL for store updates and announcements.
+        </p>
+
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          {groupUrl && (
+            <a
+              href={groupUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-500"
+            >
+              <Users size={17} />
+              WhatsApp Group
+            </a>
+          )}
+
+          {instagramUrl && (
+            <a
+              href={instagramUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 px-5 py-3 text-sm font-bold text-white transition hover:opacity-90"
+            >
+              <Instagram size={17} />
+              Instagram
+            </a>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
