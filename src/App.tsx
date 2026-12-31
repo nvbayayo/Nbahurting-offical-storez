@@ -18,10 +18,9 @@ import {
   Info,
   Instagram,
   Users,
-  RefreshCw,
+    RefreshCw,
   LockKeyhole,
   CheckCircle2,
-  Clock,
   XCircle,
 } from "lucide-react";
 import { games, type Game } from "./data";
