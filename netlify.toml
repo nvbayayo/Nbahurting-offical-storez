@@ -7,12 +7,7 @@
   from = "/api/products"
   to = "/.netlify/functions/products"
   status = 200
-
-[[redirects]]
-  from = "/api/verify-ign"
-  to = "/.netlify/functions/verify-ign"
-  status = 200
-
+  
 [[redirects]]
   from = "/api/order/status"
   to = "/.netlify/functions/order-status"
